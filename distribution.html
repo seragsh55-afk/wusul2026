@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>وصول - نقطة التوزيع</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://unpkg.com/html5-qrcode"></script>
+<link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;700;800&display=swap" rel="stylesheet">
+<style>body{font-family:'Tajawal',sans-serif}</style>
+</head>
+<body class="bg-[#f5f7f2] min-h-screen p-4">
+<div class="max-w-md mx-auto">
+  <div class="text-center my-6">
+    <div class="w-14 h-14 bg-[#1B5E20] rounded-2xl mx-auto flex items-center justify-center text-white font-black text-xl">و</div>
+    <h1 class="font-black text-xl text-[#1B5E20] mt-2">وصول - نقطة التوزيع</h1>
+    <p class="text-xs text-gray-500">امسح QR أو اكتب رقم الهاتف</p>
+  </div>
+
+  <div id="reader" class="rounded-2xl overflow-hidden bg-white shadow"></div>
+  <button id="scanBtn" onclick="startScan()" class="w-full bg-[#1B5E20] text-white py-3 rounded-xl font-bold mt-3">📷 تشغيل الكاميرا لمسح QR</button>
+  <button id="stopBtn" onclick="stopScan()" class="w-full bg-gray-200 py-2 rounded-xl font-bold mt-2 hidden">إيقاف الكاميرا</button>
+
+  <div class="flex items-center gap-2 my-4"><hr class="flex-1"><span class="text-xs text-gray-400">أو إذا تعذر QR</span><hr class="flex-1"></div>
+
+  <div class="flex gap-2">
+    <input id="phoneInput" type="tel" placeholder="رقم هاتف رب الأسرة" class="flex-1 border p-3 rounded-xl text-sm">
+    <button onclick="searchByPhone()" class="bg-gray-900 text-white px-5 rounded-xl font-bold text-sm">بحث</button>
+  </div>
+
+  <div id="result" class="mt-4"></div>
+</div>
+
+<script>
+const SUPABASE_URL = "https://lnkxakptqqyrrqmfnpoe.supabase.co";
+const SUPABASE_KEY = "sb_publishable_eYODW4rFLkBWmCYxWA5aNA_FS5Munx1";
+const supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+let scanner = null, currentFamily = null;
+const DAYS = 30;
+
+function getStatus(f){
+  if(!f.last_distribution_at) return {can:true, label:'⏳ انتظار - لم تستلم من قبل', daysLeft:0};
+  const diffDays = Math.floor((Date.now() - new Date(f.last_distribution_at)) / 86400000);
+  if(diffDays >= DAYS) return {can:true, label:'⏳ انتظار - مر شهر على آخر استلام', daysLeft:0};
+  return {can:false, label:'✅ تم التوزيع', daysLeft: DAYS - diffDays, last: new Date(f.last_distribution_at).toLocaleDateString('ar-EG')};
+}
+
+async function findFamily(by, value){
+  document.getElementById('result').innerHTML = '<p class="text-center text-sm text-gray-500 py-6">جاري البحث...</p>';
+  let q = supabaseClient.from('families').select('*');
+  q = by === 'phone' ? q.eq('phone', value.trim()) : q.eq('id', value.trim());
+  const { data, error } = await q.maybeSingle();
+  if(error || !data){
+    document.getElementById('result').innerHTML = '<div class="bg-red-50 text-red-600 p-4 rounded-2xl text-center font-bold text-sm">❌ الأسرة غير موجودة<br><span class="font-normal text-xs">تأكد من QR أو رقم الهاتف</span></div>';
+    return;
+  }
+  currentFamily = data;
+  renderFamily(data);
+}
+
+function renderFamily(f){
+  const s = getStatus(f);
+  document.getElementById('result').innerHTML = `
+  <div class="bg-white rounded-2xl shadow p-5 border">
+    <div class="flex justify-between items-start">
+      <div><h2 class="font-black text-lg">${f.name}</h2><p class="text-xs text-gray-500">📞 ${f.phone||'-'} | 📍 ${f.state||'-'}</p></div>
+      <span class="px-3 py-1 rounded-full text-xs font-bold ${s.can?'bg-orange-100 text-orange-600':'bg-green-100 text-green-700'}">${s.label}</span>
+    </div>
+    <div class="grid grid-cols-3 gap-2 text-center mt-4 text-xs">
+      <div class="bg-gray-50 p-3 rounded-xl"><b class="block text-base">${f.members||1}</b>فرد</div>
+      <div class="bg-gray-50 p-3 rounded-xl"><b class="block text-base">${f.classification||'-'}</b>التصنيف</div>
+      <div class="bg-gray-50 p-3 rounded-xl"><b class="block text-base">${f.distribution_count||0}</b>مرة استلمت</div>
+    </div>
+    ${!s.can ? `<p class="text-center text-xs text-gray-500 mt-3">آخر استلام: ${s.last}<br>تستحق تاني بعد <b>${s.daysLeft} يوم</b></p>` : ''}
+    <button onclick="confirmDistribution()" ${!s.can?'disabled':''}
+      class="w-full py-4 rounded-xl font-black mt-4 ${s.can?'bg-[#1B5E20] text-white':'bg-gray-200 text-gray-400'}">
+      ${s.can ? '✅ تم التوزيع' : '🔒 لا يمكن التوزيع الآن'}
+    </button>
+  </div>`;
+}
+
+async function confirmDistribution(){
+  if(!currentFamily || !getStatus(currentFamily).can) return;
+  if(!confirm('تأكيد توزيع المساعدة لأسرة ' + currentFamily.name + '؟')) return;
+  const { data, error } = await supabaseClient.from('families')
+    .update({ status:'distributed', last_distribution_at:new Date().toISOString(), distribution_count:(currentFamily.distribution_count||0)+1 })
+    .eq('id', currentFamily.id).select().single();
+  if(error) return alert('خطأ: ' + error.message);
+  currentFamily = data;
+  renderFamily(data);
+  alert('تم التوزيع ✅ الحالة بقت تم، وحترجع انتظار بعد شهر');
+}
+
+function searchByPhone(){
+  const p = document.getElementById('phoneInput').value.trim();
+  if(!p) return alert('اكتب رقم الهاتف');
+  findFamily('phone', p);
+}
+
+async function startScan(){
+  scanner = new Html5Qrcode("reader");
+  document.getElementById('scanBtn').classList.add('hidden');
+  document.getElementById('stopBtn').classList.remove('hidden');
+  try{
+    await scanner.start({facingMode:"environment"}, {fps:10, qrbox:250},
+      (text)=>{ stopScan(); findFamily('id', text); },
+      ()=>{});
+  }catch(e){ alert('ما قدرنا نفتح الكاميرا، استخدم رقم الهاتف'); stopScan(); }
+}
+async function stopScan(){
+  if(scanner){ try{ await scanner.stop(); }catch(e){} scanner = null; }
+  document.getElementById('scanBtn').classList.remove('hidden');
+  document.getElementById('stopBtn').classList.add('hidden');
+}
+</script>
+</body>
+</html>
