@@ -48,10 +48,27 @@ function getStatus(f){
 
 async function findFamily(by, value){
   document.getElementById('result').innerHTML = '<p class="text-center text-sm text-gray-500 py-6">جاري البحث...</p>';
-  let q = supabaseClient.from('families').select('*');
-  q = by === 'phone' ? q.eq('phone', value.trim().replace(/[\s\-]/g,'')) : q.eq('id', value.trim());
-  const { data, error } = await q.maybeSingle();
-  if(error || !data){
+  let data = null, error = null;
+  if(by === 'phone'){
+    const digits = value.replace(/\D/g,'');
+    const last9 = digits.slice(-9);
+    const res = await supabaseClient.from('families').select('*')
+      .ilike('phone', '%' + last9 + '%')
+      .order('created_at', {ascending:false})
+      .limit(1);
+    error = res.error;
+    data = res.data && res.data[0];
+  } else {
+    const res = await supabaseClient.from('families').select('*')
+      .eq('id', value.trim()).limit(1);
+    error = res.error;
+    data = res.data && res.data[0];
+  }
+  if(error){
+    document.getElementById('result').innerHTML = '<div class="bg-red-50 text-red-600 p-4 rounded-2xl text-center font-bold text-sm">❌ خطأ في الاتصال<br><span class="font-normal text-xs">' + error.message + '</span></div>';
+    return;
+  }
+  if(!data){
     document.getElementById('result').innerHTML = '<div class="bg-red-50 text-red-600 p-4 rounded-2xl text-center font-bold text-sm">❌ الأسرة غير موجودة<br><span class="font-normal text-xs">تأكد من QR أو رقم الهاتف</span></div>';
     return;
   }
