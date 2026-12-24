@@ -36,7 +36,7 @@
 const SUPABASE_URL = "https://lnkxakptqqyrrqmfnpoe.supabase.co";
 const SUPABASE_KEY = "sb_publishable_eYODW4rFLkBWmCYxWA5aNA_FS5Munx1";
 const supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
-let scanner = null, currentFamily = null;
+let scanner = null, currentFamily = null, saving = false;
 const DAYS = 30;
 
 function getStatus(f){
@@ -49,7 +49,7 @@ function getStatus(f){
 async function findFamily(by, value){
   document.getElementById('result').innerHTML = '<p class="text-center text-sm text-gray-500 py-6">جاري البحث...</p>';
   let q = supabaseClient.from('families').select('*');
-  q = by === 'phone' ? q.eq('phone', value.trim()) : q.eq('id', value.trim());
+  q = by === 'phone' ? q.eq('phone', value.trim().replace(/[\s\-]/g,'')) : q.eq('id', value.trim());
   const { data, error } = await q.maybeSingle();
   if(error || !data){
     document.getElementById('result').innerHTML = '<div class="bg-red-50 text-red-600 p-4 rounded-2xl text-center font-bold text-sm">❌ الأسرة غير موجودة<br><span class="font-normal text-xs">تأكد من QR أو رقم الهاتف</span></div>';
@@ -73,7 +73,7 @@ function renderFamily(f){
       <div class="bg-gray-50 p-3 rounded-xl"><b class="block text-base">${f.distribution_count||0}</b>مرة استلمت</div>
     </div>
     ${!s.can ? `<p class="text-center text-xs text-gray-500 mt-3">آخر استلام: ${s.last}<br>تستحق تاني بعد <b>${s.daysLeft} يوم</b></p>` : ''}
-    <button onclick="confirmDistribution()" ${!s.can?'disabled':''}
+    <button id="confirmBtn" onclick="confirmDistribution()" ${!s.can?'disabled':''}
       class="w-full py-4 rounded-xl font-black mt-4 ${s.can?'bg-[#1B5E20] text-white':'bg-gray-200 text-gray-400'}">
       ${s.can ? '✅ تم التوزيع' : '🔒 لا يمكن التوزيع الآن'}
     </button>
@@ -81,11 +81,21 @@ function renderFamily(f){
 }
 
 async function confirmDistribution(){
-  if(!currentFamily || !getStatus(currentFamily).can) return;
+  if(!currentFamily || saving) return;
   if(!confirm('تأكيد توزيع المساعدة لأسرة ' + currentFamily.name + '؟')) return;
+  saving = true;
+  const btn = document.getElementById('confirmBtn');
+  if(btn){ btn.disabled = true; btn.innerText = '⏳ جاري الحفظ...'; }
+  const { data: fresh, error: e1 } = await supabaseClient.from('families').select('*').eq('id', currentFamily.id).single();
+  if(e1 || !fresh){ saving=false; return alert('خطأ في الاتصال، حاول تاني'); }
+  if(!getStatus(fresh).can){
+    saving = false; currentFamily = fresh; renderFamily(fresh);
+    return alert('🔒 الأسرة دي استلمت قبل كده، باقي ليها ' + getStatus(fresh).daysLeft + ' يوم');
+  }
   const { data, error } = await supabaseClient.from('families')
-    .update({ status:'distributed', last_distribution_at:new Date().toISOString(), distribution_count:(currentFamily.distribution_count||0)+1 })
-    .eq('id', currentFamily.id).select().single();
+    .update({ status:'distributed', last_distribution_at:new Date().toISOString(), distribution_count:(fresh.distribution_count||0)+1 })
+    .eq('id', fresh.id).select().single();
+  saving = false;
   if(error) return alert('خطأ: ' + error.message);
   currentFamily = data;
   renderFamily(data);
