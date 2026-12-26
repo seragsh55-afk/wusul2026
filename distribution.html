@@ -126,15 +126,38 @@ function searchByPhone(){
 }
 
 async function startScan(){
-  scanner = new Html5Qrcode("reader");
+  scanner = new Html5Qrcode("reader", { formatsToSupport: [Html5QrcodeSupportedFormats.QR_CODE], verbose:false });
   document.getElementById('scanBtn').classList.add('hidden');
   document.getElementById('stopBtn').classList.remove('hidden');
   try{
-    await scanner.start({facingMode:"environment"}, {fps:10, qrbox:250},
-      (text)=>{ stopScan(); findFamily('id', text); },
-      ()=>{});
-  }catch(e){ alert('ما قدرنا نفتح الكاميرا، استخدم رقم الهاتف'); stopScan(); }
+    await scanner.start(
+      { facingMode: "environment" },
+      {
+        fps: 15,
+        qrbox: (w,h)=>{ const s = Math.min(w,h)*0.75; return {width:s, height:s}; },
+        aspectRatio: 1.0,
+        disableFlip: false
+      },
+      (text)=>{
+        stopScan();
+        alert('الكاميرا قرت: ' + text);
+        const uuid = text.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
+        if(uuid){
+          findFamily('id', uuid[0]);
+        } else {
+          const phone = text.replace(/\D/g,'').slice(-9);
+          if(phone.length === 9) findFamily('phone', phone);
+          else document.getElementById('result').innerHTML = '<div class="bg-red-50 text-red-600 p-4 rounded-2xl text-center font-bold text-sm">❌ QR ما معروف<br><span class="font-normal text-xs break-all">' + text + '</span></div>';
+        }
+      },
+      ()=>{}
+    );
+  }catch(e){
+    alert('ما قدرنا نفتح الكاميرا: ' + e);
+    stopScan();
+  }
 }
+
 async function stopScan(){
   if(scanner){ try{ await scanner.stop(); }catch(e){} scanner = null; }
   document.getElementById('scanBtn').classList.remove('hidden');
