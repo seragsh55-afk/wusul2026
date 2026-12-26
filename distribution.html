@@ -6,9 +6,9 @@
 <title>وصول - نقطة التوزيع</title>
 <script src="https://cdn.tailwindcss.com"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="https://unpkg.com/html5-qrcode"></script>
+<script src="https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js"></script>
 <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;700;800&display=swap" rel="stylesheet">
-<style>body{font-family:'Tajawal',sans-serif}</style>
+<style>body{font-family:'Tajawal',sans-serif} #video{width:100%;border-radius:16px;background:#000}</style>
 </head>
 <body class="bg-[#f5f7f2] min-h-screen p-4">
 <div class="max-w-md mx-auto">
@@ -18,7 +18,7 @@
     <p class="text-xs text-gray-500">امسح QR أو اكتب رقم الهاتف</p>
   </div>
 
-  <div id="reader" class="rounded-2xl overflow-hidden bg-white shadow"></div>
+  <video id="video" class="hidden" playsinline muted></video>
   <button id="scanBtn" onclick="startScan()" class="w-full bg-[#1B5E20] text-white py-3 rounded-xl font-bold mt-3">📷 تشغيل الكاميرا لمسح QR</button>
   <button id="stopBtn" onclick="stopScan()" class="w-full bg-gray-200 py-2 rounded-xl font-bold mt-2 hidden">إيقاف الكاميرا</button>
 
@@ -36,7 +36,7 @@
 const SUPABASE_URL = "https://lnkxakptqqyrrqmfnpoe.supabase.co";
 const SUPABASE_KEY = "sb_publishable_eYODW4rFLkBWmCYxWA5aNA_FS5Munx1";
 const supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
-let scanner = null, currentFamily = null, saving = false;
+let codeReader = null, currentFamily = null, saving = false;
 const DAYS = 30;
 
 function getStatus(f){
@@ -50,19 +50,15 @@ async function findFamily(by, value){
   document.getElementById('result').innerHTML = '<p class="text-center text-sm text-gray-500 py-6">جاري البحث...</p>';
   let data = null, error = null;
   if(by === 'phone'){
-    const digits = value.replace(/\D/g,'');
-    const last9 = digits.slice(-9);
+    const last9 = value.replace(/\D/g,'').slice(-9);
     const res = await supabaseClient.from('families').select('*')
       .ilike('phone', '%' + last9 + '%')
-      .order('created_at', {ascending:false})
-      .limit(1);
-    error = res.error;
-    data = res.data && res.data[0];
+      .order('created_at', {ascending:false}).limit(1);
+    error = res.error; data = res.data && res.data[0];
   } else {
     const res = await supabaseClient.from('families').select('*')
       .eq('id', value.trim()).limit(1);
-    error = res.error;
-    data = res.data && res.data[0];
+    error = res.error; data = res.data && res.data[0];
   }
   if(error){
     document.getElementById('result').innerHTML = '<div class="bg-red-50 text-red-600 p-4 rounded-2xl text-center font-bold text-sm">❌ خطأ في الاتصال<br><span class="font-normal text-xs">' + error.message + '</span></div>';
@@ -126,31 +122,29 @@ function searchByPhone(){
 }
 
 async function startScan(){
-  scanner = new Html5Qrcode("reader", { formatsToSupport: [Html5QrcodeSupportedFormats.QR_CODE], verbose:false });
+  const video = document.getElementById('video');
+  video.classList.remove('hidden');
   document.getElementById('scanBtn').classList.add('hidden');
   document.getElementById('stopBtn').classList.remove('hidden');
   try{
-    await scanner.start(
-      { facingMode: "environment" },
-      {
-        fps: 15,
-        qrbox: (w,h)=>{ const s = Math.min(w,h)*0.75; return {width:s, height:s}; },
-        aspectRatio: 1.0,
-        disableFlip: false
-      },
-      (text)=>{
-        stopScan();
-        alert('الكاميرا قرت: ' + text);
-        const uuid = text.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
-        if(uuid){
-          findFamily('id', uuid[0]);
-        } else {
-          const phone = text.replace(/\D/g,'').slice(-9);
-          if(phone.length === 9) findFamily('phone', phone);
-          else document.getElementById('result').innerHTML = '<div class="bg-red-50 text-red-600 p-4 rounded-2xl text-center font-bold text-sm">❌ QR ما معروف<br><span class="font-normal text-xs break-all">' + text + '</span></div>';
+    codeReader = new ZXing.BrowserQRCodeReader();
+    await codeReader.decodeFromConstraints(
+      { video: { facingMode: 'environment', width:{ideal:1280}, height:{ideal:1280} } },
+      video,
+      (result, err) => {
+        if(result){
+          const text = result.getText();
+          stopScan();
+          alert('الكاميرا قرت: ' + text);
+          const uuid = text.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
+          if(uuid) findFamily('id', uuid[0]);
+          else {
+            const phone = text.replace(/\D/g,'').slice(-9);
+            if(phone.length === 9) findFamily('phone', phone);
+            else document.getElementById('result').innerHTML = '<div class="bg-red-50 text-red-600 p-4 rounded-2xl text-center font-bold text-sm">❌ QR ما معروف<br><span class="font-normal text-xs break-all">' + text + '</span></div>';
+          }
         }
-      },
-      ()=>{}
+      }
     );
   }catch(e){
     alert('ما قدرنا نفتح الكاميرا: ' + e);
@@ -158,8 +152,9 @@ async function startScan(){
   }
 }
 
-async function stopScan(){
-  if(scanner){ try{ await scanner.stop(); }catch(e){} scanner = null; }
+function stopScan(){
+  if(codeReader){ try{ codeReader.reset(); }catch(e){} codeReader = null; }
+  document.getElementById('video').classList.add('hidden');
   document.getElementById('scanBtn').classList.remove('hidden');
   document.getElementById('stopBtn').classList.add('hidden');
 }
