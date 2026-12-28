@@ -15,6 +15,7 @@
   <div class="text-center my-6">
     <div class="w-14 h-14 bg-[#1B5E20] rounded-2xl mx-auto flex items-center justify-center text-white font-black text-xl">و</div>
     <h1 class="font-black text-xl text-[#1B5E20] mt-2">وصول - نقطة التوزيع</h1>
+    <p id="whoami" class="text-xs font-bold text-green-700"></p>
     <p class="text-xs text-gray-500">امسح QR أو اكتب رقم الهاتف</p>
   </div>
 
@@ -30,9 +31,26 @@
   </div>
 
   <div id="result" class="mt-4"></div>
+
+  <button onclick="logout()" class="w-full text-xs text-red-500 border bg-white px-3 py-3 rounded-xl mt-6">خروج</button>
 </div>
 
 <script>
+const LOGIN_PAGE = "index.html";
+let currentUser = null;
+try{ currentUser = JSON.parse(localStorage.getItem('wusul_user') || 'null'); }catch(e){}
+if(!localStorage.getItem('wusul_auth') || !currentUser || currentUser.role !== 'distribution'){
+  window.location.href = LOGIN_PAGE;
+}
+document.getElementById('whoami').innerText = '📦 متطوع توزيع: ' + ((currentUser && (currentUser.name || currentUser.username)) || '');
+
+function logout(){
+  stopScan();
+  localStorage.removeItem('wusul_auth');
+  localStorage.removeItem('wusul_user');
+  window.location.href = LOGIN_PAGE;
+}
+
 const SUPABASE_URL = "https://lnkxakptqqyrrqmfnpoe.supabase.co";
 const SUPABASE_KEY = "sb_publishable_eYODW4rFLkBWmCYxWA5aNA_FS5Munx1";
 const supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
@@ -99,19 +117,21 @@ async function confirmDistribution(){
   saving = true;
   const btn = document.getElementById('confirmBtn');
   if(btn){ btn.disabled = true; btn.innerText = '⏳ جاري الحفظ...'; }
-  const { data: fresh, error: e1 } = await supabaseClient.from('families').select('*').eq('id', currentFamily.id).single();
-  if(e1 || !fresh){ saving=false; return alert('خطأ في الاتصال، حاول تاني'); }
+  const freshRes = await supabaseClient.from('families').select('*').eq('id', currentFamily.id).single();
+  const fresh = freshRes.data;
+  if(freshRes.error || !fresh){ saving=false; return alert('خطأ في الاتصال، حاول تاني'); }
   if(!getStatus(fresh).can){
     saving = false; currentFamily = fresh; renderFamily(fresh);
     return alert('🔒 الأسرة دي استلمت قبل كده، باقي ليها ' + getStatus(fresh).daysLeft + ' يوم');
   }
-  const { data, error } = await supabaseClient.from('families')
-    .update({ status:'distributed', last_distribution_at:new Date().toISOString(), distribution_count:(fresh.distribution_count||0)+1 })
+  const who = (currentUser && (currentUser.name || currentUser.username)) || '';
+  const res = await supabaseClient.from('families')
+    .update({ status:'distributed', last_distribution_at:new Date().toISOString(), distribution_count:(fresh.distribution_count||0)+1, distributed_by:who })
     .eq('id', fresh.id).select().single();
   saving = false;
-  if(error) return alert('خطأ: ' + error.message);
-  currentFamily = data;
-  renderFamily(data);
+  if(res.error) return alert('خطأ: ' + res.error.message);
+  currentFamily = res.data;
+  renderFamily(res.data);
   alert('تم التوزيع ✅ الحالة بقت تم، وحترجع انتظار بعد شهر');
 }
 
@@ -135,7 +155,6 @@ async function startScan(){
         if(result){
           const text = result.getText();
           stopScan();
-          alert('الكاميرا قرت: ' + text);
           const uuid = text.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
           if(uuid) findFamily('id', uuid[0]);
           else {
