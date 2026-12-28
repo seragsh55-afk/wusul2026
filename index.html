@@ -15,10 +15,13 @@
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js"></script>
+<script src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
 <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;700;800&display=swap" rel="stylesheet">
 <style>
   body{font-family:'Tajawal',sans-serif}
   .login-bg{background: linear-gradient(135deg,#1B5E20 0%,#2E7D32 100%)}
+  #distVideo{width:100%;border-radius:16px;background:#000}
   @media print { body * { visibility: hidden; } #printCardModal, #printCardModal * { visibility: visible; } #printCardModal { position: absolute; left: 0; top: 0; width: 100%; margin: 0; padding: 0; background: white; } }
 </style>
 </head>
@@ -40,6 +43,28 @@
 <p class="text-[10px] text-gray-400 text-center mt-4">يعمل حتى بدون إنترنت - 18 ولاية<br></p>
 </div>
 </div>
+
+<div id="distApp" class="hidden min-h-screen p-4 pt-10">
+<div class="max-w-md mx-auto">
+  <div class="text-center my-6">
+    <div class="w-14 h-14 bg-[#1B5E20] rounded-2xl mx-auto flex items-center justify-center text-white font-black text-xl">و</div>
+    <h1 class="font-black text-xl text-[#1B5E20] mt-2">وصول - نقطة التوزيع</h1>
+    <p id="distWhoami" class="text-xs font-bold text-green-700"></p>
+    <p class="text-xs text-gray-500">امسح QR أو اكتب رقم الهاتف</p>
+  </div>
+  <video id="distVideo" class="hidden" playsinline muted></video>
+  <button id="distScanBtn" onclick="startDistScan()" class="w-full bg-[#1B5E20] text-white py-3 rounded-xl font-bold mt-3">📷 تشغيل الكاميرا لمسح QR</button>
+  <button id="distStopBtn" onclick="stopDistScan()" class="w-full bg-gray-200 py-2 rounded-xl font-bold mt-2 hidden">إيقاف الكاميرا</button>
+  <div class="flex items-center gap-2 my-4"><hr class="flex-1"><span class="text-xs text-gray-400">أو إذا تعذر QR</span><hr class="flex-1"></div>
+  <div class="flex gap-2">
+    <input id="distPhone" type="tel" placeholder="رقم هاتف رب الأسرة" class="flex-1 border p-3 rounded-xl text-sm">
+    <button onclick="distSearchByPhone()" class="bg-gray-900 text-white px-5 rounded-xl font-bold text-sm">بحث</button>
+  </div>
+  <div id="distResult" class="mt-4"></div>
+  <button onclick="logout()" class="w-full text-xs text-red-500 border bg-white px-3 py-3 rounded-xl mt-6">خروج</button>
+</div>
+</div>
+
 <div id="app" class="hidden">
 <header class="bg-white shadow-sm sticky top-0 z-50 pt-6">
 <div class="max-w-7xl mx-auto px-4 py-3 flex justify-between items-center">
@@ -115,15 +140,15 @@
 <div class="bg-white rounded-2xl p-6 w-full max-w-2xl max-h-[90vh] overflow-auto">
 <div class="flex justify-between items-center mb-4"><h3 class="font-black text-lg">👥 إدارة الأدمن - المدير فقط</h3><button onclick="closeAdminsModal()" class="bg-gray-100 px-3 py-1 rounded-full text-sm">✕</button></div>
 <div class="bg-green-50 border border-green-100 rounded-xl p-4 mb-4">
-<h4 class="font-bold text-sm mb-3">+ إضافة أدمن جديد</h4>
+<h4 class="font-bold text-sm mb-3">+ إضافة أدمن / متطوع جديد</h4>
 <input id="aName" placeholder="الاسم الكامل" class="w-full border p-2 rounded-xl mb-2 text-sm">
 <input id="aPhone" placeholder="رقم الهاتف" class="w-full border p-2 rounded-xl mb-2 text-sm">
 <input id="aUsername" placeholder="اسم المستخدم - مثال: ahmed1" class="w-full border p-2 rounded-xl mb-2 text-sm">
 <input id="aPassword" placeholder="كلمة السر" class="w-full border p-2 rounded-xl mb-2 text-sm">
-<select id="aRole" class="w-full border p-2 rounded-xl mb-3 text-sm"><option value="view_only">👁️ عرض وبحث فقط</option><option value="add_search">➕ إضافة وبحث</option></select>
+<select id="aRole" class="w-full border p-2 rounded-xl mb-3 text-sm"><option value="view_only">👁️ بحث وعرض فقط</option><option value="add_search">➕ إضافة وعرض</option><option value="distribution">📦 توزيع وتأكيد فقط</option></select>
 <button onclick="saveAdmin()" class="w-full bg-[#1B5E20] text-white py-2 rounded-xl text-sm font-bold">حفظ الأدمن</button>
 </div>
-<h4 class="font-bold text-sm mb-2">قائمة الأدمن الحاليين</h4>
+<h4 class="font-bold text-sm mb-2">قائمة الأدمن والمتطوعين الحاليين</h4>
 <div id="adminsList" class="space-y-2 text-sm"></div>
 </div>
 </div>
@@ -144,7 +169,7 @@ const manifestBlob = new Blob([JSON.stringify(manifestData)], {type: 'applicatio
 const manifestURL = URL.createObjectURL(manifestBlob);
 const link = document.createElement('link'); link.rel = 'manifest'; link.href = manifestURL; document.head.appendChild(link);
 if ('serviceWorker' in navigator) {
-  const swCode = ` const CACHE = 'wusul-v2'; self.addEventListener('install', e => { self.skipWaiting(); }); self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(keys => Promise.all(keys.map(k => k !== CACHE ? caches.delete(k) : null)))); self.clients.claim(); }); self.addEventListener('fetch', e => { if (e.request.url.includes('supabase.co')) return; if (e.request.method !== 'GET') return; e.respondWith(fetch(e.request).catch(() => caches.match(e.request))); }); `;
+  const swCode = ` const CACHE = 'wusul-v3'; self.addEventListener('install', e => { self.skipWaiting(); }); self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(keys => Promise.all(keys.map(k => k !== CACHE ? caches.delete(k) : null)))); self.clients.claim(); }); self.addEventListener('fetch', e => { if (e.request.url.includes('supabase.co')) return; if (e.request.method !== 'GET') return; e.respondWith(fetch(e.request).catch(() => caches.match(e.request))); }); `;
   const swBlob = new Blob([swCode], {type: 'text/javascript'}); const swURL = URL.createObjectURL(swBlob);
   window.addEventListener('load', () => { navigator.serviceWorker.register(swURL).then(()=>console.log('PWA جاهز ✅')).catch(e=>console.log(e)); });
 }
@@ -156,6 +181,8 @@ const SUPABASE_URL = "https://lnkxakptqqyrrqmfnpoe.supabase.co";
 const SUPABASE_KEY = "sb_publishable_eYODW4rFLkBWmCYxWA5aNA_FS5Munx1";
 const supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 let tempFingerprint = false; let currentUser = null; let allFamiliesData = [];
+const STATE_COORDS = {'الخرطوم':[15.5007,32.5599],'الجزيرة':[14.4000,33.5167],'كسلا':[15.4500,36.4000],'القضارف':[14.0333,35.3833],'البحر الأحمر':[19.6158,37.2164],'الشمالية':[18.5000,31.8000],'نهر النيل':[17.7000,33.9833],'النيل الأبيض':[13.1667,32.6667],'النيل الأزرق':[11.5667,34.3500],'سنار':[13.5500,33.6167],'شمال كردفان':[13.1833,30.2167],'جنوب كردفان':[11.0167,29.7167],'غرب كردفان':[11.2000,28.3833],'شمال دارفور':[13.6167,25.3500],'جنوب دارفور':[12.0500,24.8833],'غرب دارفور':[13.4500,22.4500],'وسط دارفور':[12.9000,23.4667],'شرق دارفور':[11.4667,26.1667]};
+function roleLabel(r){ return r==='distribution' ? '📦 توزيع وتأكيد فقط' : r==='add_search' ? '➕ إضافة وعرض' : '👁️ بحث وعرض فقط'; }
 function getLocalFamilies(){ try{ return JSON.parse(localStorage.getItem('wusul_families')||'[]'); }catch(e){ return []; } }
 function saveLocalFamilies(list){ localStorage.setItem('wusul_families', JSON.stringify(list)); }
 function getPending(){ try{ return JSON.parse(localStorage.getItem('wusul_pending')||'[]'); }catch(e){ return []; } }
@@ -186,18 +213,51 @@ async function syncNow(){
   if(failed===0){ alert('تمت المزامنة ✅ تم رفع '+success+' - وتجاهل '+skipped+' مكرر'); loadData(); }
   else { alert('تم رفع '+success+'، وباقي '+failed+' لسه معلقات، حاول تاني'); }
 }
-function applyPermissions(){ if(!currentUser) return; const isManager = currentUser.type === 'manager'; document.getElementById('btnAdmins').classList.toggle('hidden', !isManager); document.getElementById('btnAddFamily').style.display = (isManager || currentUser.role==='add_search') ? '' : 'none'; document.getElementById('whoami').innerText = isManager ? '👑 مدخل كمدير عام' : (currentUser.role==='view_only' ? '👁️ مدخل كأدمن - عرض وبحث فقط' : '➕ مدخل كأدمن - إضافة وبحث'); }
+function enterApp(){
+  document.getElementById('loginError').classList.add('hidden');
+  document.getElementById('loginScreen').classList.add('hidden');
+  updateNetUI();
+  if(currentUser && currentUser.role==='distribution'){
+    document.getElementById('app').classList.add('hidden');
+    document.getElementById('distApp').classList.remove('hidden');
+    document.getElementById('distWhoami').innerText = '📦 متطوع توزيع: ' + (currentUser.name||currentUser.username||'');
+    return;
+  }
+  document.getElementById('distApp').classList.add('hidden');
+  document.getElementById('app').classList.remove('hidden');
+  applyPermissions(); initMap(); loadData();
+}
+function applyPermissions(){ if(!currentUser) return; const isManager = currentUser.type === 'manager'; document.getElementById('btnAdmins').classList.toggle('hidden', !isManager); document.getElementById('btnAddFamily').style.display = (isManager || currentUser.role==='add_search') ? '' : 'none'; document.getElementById('whoami').innerText = isManager ? '👑 مدخل كمدير عام' : 'مدخل كأدمن - ' + roleLabel(currentUser.role); }
 async function login(){
   const u = document.getElementById('user').value.trim(); const p = document.getElementById('pass').value.trim(); const errEl = document.getElementById('loginError');
-  if((u==='maddo' && p==='12345') || (u==='sirag' && p==='389100')){ currentUser = {type:'manager', name:u, role:'manager'}; localStorage.setItem('wusul_auth','1'); localStorage.setItem('wusul_user', JSON.stringify(currentUser)); errEl.classList.add('hidden'); document.getElementById('loginScreen').classList.add('hidden'); document.getElementById('app').classList.remove('hidden'); applyPermissions(); initMap(); loadData(); updateNetUI(); return; }
-  if(!navigator.onLine){ const localAdmins = JSON.parse(localStorage.getItem('wusul_admins')||'[]'); const found = localAdmins.find(a=>a.username===u && a.password===p); if(found){ currentUser={type:'admin', name:found.name, role:found.role}; localStorage.setItem('wusul_auth','1'); localStorage.setItem('wusul_user', JSON.stringify(currentUser)); errEl.classList.add('hidden'); document.getElementById('loginScreen').classList.add('hidden'); document.getElementById('app').classList.remove('hidden'); applyPermissions(); initMap(); loadData(); updateNetUI(); return; } else { errEl.classList.remove('hidden'); return; } }
-  try{ const { data } = await supabaseClient.from('admins').select('*').eq('username', u).eq('password', p).maybeSingle(); if(data){ currentUser = {type:'admin', name:data.name||u, role:data.role||'view_only'}; let localAdmins = JSON.parse(localStorage.getItem('wusul_admins')||'[]'); if(!localAdmins.find(a=>a.username===u)) { localAdmins.push({username:u, password:p, name:data.name, role:data.role}); localStorage.setItem('wusul_admins', JSON.stringify(localAdmins)); } localStorage.setItem('wusul_auth','1'); localStorage.setItem('wusul_user', JSON.stringify(currentUser)); errEl.classList.add('hidden'); document.getElementById('loginScreen').classList.add('hidden'); document.getElementById('app').classList.remove('hidden'); applyPermissions(); initMap(); loadData(); updateNetUI(); return; } }catch(e){}
+  if((u==='maddo' && p==='12345') || (u==='sirag' && p==='389100')){ currentUser = {type:'manager', name:u, username:u, role:'manager'}; localStorage.setItem('wusul_auth','1'); localStorage.setItem('wusul_user', JSON.stringify(currentUser)); enterApp(); return; }
+  if(!navigator.onLine){ const localAdmins = JSON.parse(localStorage.getItem('wusul_admins')||'[]'); const found = localAdmins.find(a=>a.username===u && a.password===p); if(found){ currentUser={type: found.role==='distribution'?'volunteer':'admin', name:found.name, username:u, role:found.role}; localStorage.setItem('wusul_auth','1'); localStorage.setItem('wusul_user', JSON.stringify(currentUser)); enterApp(); return; } else { errEl.classList.remove('hidden'); return; } }
+  try{ const { data } = await supabaseClient.from('admins').select('*').eq('username', u).eq('password', p).maybeSingle(); if(data){ currentUser = {type: data.role==='distribution'?'volunteer':'admin', name:data.name||u, username:u, role:data.role||'view_only'}; let localAdmins = JSON.parse(localStorage.getItem('wusul_admins')||'[]'); localAdmins = localAdmins.filter(a=>a.username!==u); localAdmins.push({username:u, password:p, name:data.name, role:data.role}); localStorage.setItem('wusul_admins', JSON.stringify(localAdmins)); localStorage.setItem('wusul_auth','1'); localStorage.setItem('wusul_user', JSON.stringify(currentUser)); enterApp(); return; } }catch(e){}
   errEl.classList.remove('hidden');
 }
-function logout(){ localStorage.removeItem('wusul_auth'); localStorage.removeItem('wusul_user'); location.reload(); }
-if(localStorage.getItem('wusul_auth')){ try{ currentUser = JSON.parse(localStorage.getItem('wusul_user')||'null') || {type:'manager', name:'admin', role:'manager'}; }catch(e){ currentUser={type:'manager', name:'admin', role:'manager'}; } document.getElementById('loginScreen').classList.add('hidden'); document.getElementById('app').classList.remove('hidden'); }
-let map;
-function initMap(){ if(map){ map.invalidateSize(); return; } map = L.map('map').setView([15.9, 30.2], 5.5); L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map); }
+function logout(){ stopDistScan(); localStorage.removeItem('wusul_auth'); localStorage.removeItem('wusul_user'); location.reload(); }
+if(localStorage.getItem('wusul_auth')){ try{ currentUser = JSON.parse(localStorage.getItem('wusul_user')||'null') || {type:'manager', name:'admin', role:'manager'}; }catch(e){ currentUser={type:'manager', name:'admin', role:'manager'}; } }
+let map, markersLayer;
+function initMap(){ if(map){ setTimeout(()=>map.invalidateSize(),200); return; } map = L.map('map').setView([15.5, 30.5], 5); L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'OpenStreetMap'}).addTo(map); markersLayer = L.layerGroup().addTo(map); }
+function drawMap(data){
+  if(!map) return;
+  if(!markersLayer) markersLayer = L.layerGroup().addTo(map);
+  markersLayer.clearLayers();
+  const byState = {};
+  data.forEach(f=>{ const s=f.state||'الخرطوم'; if(!byState[s]) byState[s]={total:0,done:0,waiting:0}; byState[s].total++; if(realStatus(f)==='تم') byState[s].done++; else byState[s].waiting++; });
+  Object.keys(STATE_COORDS).forEach(state=>{
+    const c = STATE_COORDS[state]; const st = byState[state] || {total:0,done:0,waiting:0};
+    const radius = st.total ? Math.min(28, 10 + st.total*2) : 7;
+    L.circleMarker(c,{radius:radius,color:'#1B5E20',weight:2,fillColor: st.total?'#2E7D32':'#9e9e9e',fillOpacity:0.55})
+      .addTo(markersLayer)
+      .bindPopup('<b>'+state+'</b><br>إجمالي الأسر: '+st.total+'<br>✅ تم التوزيع: '+st.done+'<br>⏳ انتظار: '+st.waiting);
+  });
+  data.forEach((f,i)=>{
+    let lat=f.lat, lng=f.lng;
+    if(!lat || !lng){ const c=STATE_COORDS[f.state||'الخرطوم']; if(!c) return; lat=c[0]+((i%7)-3)*0.04; lng=c[1]+((i%5)-2)*0.04; }
+    L.marker([lat,lng]).addTo(markersLayer).bindPopup('<b>'+(f.name||'')+'</b><br>'+(f.state||'')+' - '+(f.classification||'')+'<br>الحالة: '+realStatus(f));
+  });
+}
 function renderFamilies(data){
   data = dedupeByPhone(data);
   allFamiliesData = data;
@@ -207,12 +267,12 @@ function renderFamilies(data){
   const isManager = currentUser && currentUser.type==='manager';
   document.getElementById('familyTable').innerHTML = data.length ? data.map(f=>{ const qrUrl=`https://api.qrserver.com/v1/create-qr-code/?size=80x80&data=${encodeURIComponent(f.id||f.name)}`; let actions = isManager ? `<button onclick="openPrintModal('${f.id}')" class="bg-blue-50 text-blue-600 px-2 py-1 rounded text-[10px] font-bold">🖨️ طباعة</button><button onclick="openEditModal('${f.id}')" class="bg-amber-50 text-amber-600 px-2 py-1 rounded text-[10px] font-bold">✏️ تعديل</button><button onclick="deleteFamily('${f.id}')" class="bg-red-50 text-red-600 px-2 py-1 rounded text-[10px] font-bold">🗑️ حذف</button>` : `<span class="text-gray-400 text-[10px]">عرض فقط</span>`; const offlineBadge = f._offline ? `<span class="bg-orange-100 text-orange-600 px-1 rounded text-[9px]">أوفلاين - بانتظار المزامنة</span>` : ''; return `<tr class="border-t hover:bg-gray-50"><td class="p-3"><div class="font-bold">${f.name} ${offlineBadge}</div><div class="text-[10px] text-gray-500">${f.phone||''} - ${f.members||0} فرد</div></td><td class="p-3">${f.state||'الخرطوم'}</td><td class="p-3">${f.classification||f.class||'-'}</td><td class="p-3"><img src="${qrUrl}" class="w-12 h-12 border rounded"></td><td class="p-3"><span class="px-2 py-1 rounded-full text-[10px] ${f.fingerprint_verified?'bg-green-100 text-green-700':'bg-gray-100 text-gray-500'}">${f.fingerprint_verified?'✅ مؤكدة':'⏳ لم تؤخذ'}</span></td><td class="p-3"><span class="px-2 py-1 rounded-full text-[10px] ${realStatus(f)=='تم'?'bg-green-100 text-green-700':'bg-orange-100 text-orange-600'}">${realStatus(f)}${realStatus(f)=='تم' ? ' - باقي '+daysLeft(f)+' يوم' : ''}</span></td><td class="p-3 text-center">${actions}</td></tr>`; }).join('') : `<tr><td colspan="7" class="p-8 text-center text-gray-400">لا توجد بيانات</td></tr>`;
   document.getElementById('recentList').innerHTML=data.slice(0,10).map(f=>`<div class="p-2 bg-gray-50 rounded-xl flex justify-between"><div><div class="font-bold">${f.name} ${f._offline?'🟠':''}</div><div class="text-[10px] text-gray-500">${f.state||'الخرطوم'} - ${f.classification||''}</div></div></div>`).join('');
-  if(map) data.forEach(f=>{ if(f.lat&&f.lng) L.marker([f.lat,f.lng]).addTo(map).bindPopup(`${f.name} - ${f.state}`); });
+  drawMap(data);
 }
 async function loadData(){
   if(navigator.onLine){
     try{
-      const { data } = await supabaseClient.from('families').select('*').order('created_at',{ascending:false}).limit(200);
+      const { data } = await supabaseClient.from('families').select('*').order('created_at',{ascending:false}).limit(1000);
       if(data && data.length){ saveLocalFamilies(dedupeByPhone(data)); }
       const localPending = dedupeByPhone(getPending()).map(p=>({...p, _offline:true, id:'offline-'+p._localId}));
       const cloud = dedupeByPhone(data||[]);
@@ -226,13 +286,18 @@ async function loadData(){
   renderFamilies([...pending, ...localOnly]);
 }
 function filterTable(){ const q=document.getElementById('search').value.toLowerCase(); const cf=document.getElementById('classFilter').value; document.querySelectorAll('#familyTable tr').forEach(r=>{ r.style.display=((r.innerText.toLowerCase().includes(q)) && (!cf || r.innerText.includes(cf)))?'':'none'; }); }
-function filterByState(){ document.getElementById('search').value=document.getElementById('stateFilter').value; filterTable(); }
-function openAddModal(){ if(currentUser && currentUser.role==='view_only'){ alert('صلاحيتك عرض وبحث فقط'); return; } document.getElementById('modalTitle').innerText='إضافة أسرة جديدة'; document.getElementById('fId').value=''; document.getElementById('fName').value=''; document.getElementById('fPhone').value=''; document.getElementById('fMembers').value=''; document.getElementById('fClass').value='اليتيمة'; tempFingerprint=false; document.getElementById('fingerBtn').innerText='👆 اضغط لالتقاط البصمة'; document.getElementById('fingerStatus').innerText='لم يتم التقاط البصمة بعد'; document.getElementById('addModal').classList.remove('hidden'); }
+function filterByState(){
+  const state=document.getElementById('stateFilter').value;
+  document.getElementById('search').value=state; filterTable();
+  if(map && state && STATE_COORDS[state]) map.setView(STATE_COORDS[state],7);
+  else if(map && !state) map.setView([15.5,30.5],5);
+}
+function openAddModal(){ if(currentUser && currentUser.role==='view_only'){ alert('صلاحيتك بحث وعرض فقط'); return; } document.getElementById('modalTitle').innerText='إضافة أسرة جديدة'; document.getElementById('fId').value=''; document.getElementById('fName').value=''; document.getElementById('fPhone').value=''; document.getElementById('fMembers').value=''; document.getElementById('fClass').value='اليتيمة'; tempFingerprint=false; document.getElementById('fingerBtn').innerText='👆 اضغط لالتقاط البصمة'; document.getElementById('fingerStatus').innerText='لم يتم التقاط البصمة بعد'; document.getElementById('addModal').classList.remove('hidden'); }
 function openEditModal(id){ if(currentUser && currentUser.type!=='manager'){ alert('التعديل للمدير فقط'); return; } const f=allFamiliesData.find(x=>x.id==id); if(!f) return; document.getElementById('modalTitle').innerText='تعديل بيانات الأسرة'; document.getElementById('fId').value=f.id; document.getElementById('fName').value=f.name||''; document.getElementById('fPhone').value=f.phone||''; document.getElementById('fState').value=f.state||'الخرطوم'; document.getElementById('fMembers').value=f.members||1; document.getElementById('fClass').value=f.classification||'اليتيمة'; tempFingerprint=!!f.fingerprint_verified; document.getElementById('addModal').classList.remove('hidden'); }
 function closeAddModal(){ document.getElementById('addModal').classList.add('hidden'); }
 function captureFingerprint(){ const b=document.getElementById('fingerBtn'); b.innerText='⏳ جاري التقاط البصمة...'; setTimeout(()=>{ tempFingerprint=true; b.innerText='✅ تم التقاط البصمة بنجاح'; b.style.background='#dcfce7'; document.getElementById('fingerStatus').innerText='✅ تم حفظ البصمة'; },800); }
 async function saveFamily(){
-  if(currentUser && currentUser.role==='view_only'){ alert('صلاحيتك عرض وبحث فقط'); return; }
+  if(currentUser && currentUser.role==='view_only'){ alert('صلاحيتك بحث وعرض فقط'); return; }
   const id=document.getElementById('fId').value; const name=document.getElementById('fName').value.trim(); const phone=document.getElementById('fPhone').value.trim(); const state=document.getElementById('fState').value; const members=document.getElementById('fMembers').value; const classification=document.getElementById('fClass').value; const fingerprint_verified=tempFingerprint;
   if(!name) return alert('اكتب الاسم');
   if(!phone) return alert('اكتب رقم الهاتف - عشان ما يتكرر');
@@ -247,24 +312,4 @@ async function saveFamily(){
     if(error) alert('خطأ: '+error.message); else { closeAddModal(); loadData(); alert('تم التعديل ✅'); }
   } else {
     const { data: found } = await supabaseClient.from('families').select('id').eq('phone', phone).maybeSingle();
-    if(found){ return alert('⚠️ الرقم ده مسجل قبل كده في السحابة، ما ممكن يتسجل تاني'); }
-    const { error } = await supabaseClient.from('families').insert([{name, phone, state, members:parseInt(members)||1, status:'pending', classification, fingerprint_verified}]);
-    if(error){
-      if(String(error.message||'').includes('duplicate') || error.code==='23505'){ alert('⚠️ الرقم ده مسجل قبل كده'); return; }
-      const pending=getPending(); pending.push({_localId:Date.now(), name, phone, state, members:parseInt(members)||1, classification, fingerprint_verified, status:'pending'}); savePending(dedupeByPhone(pending)); closeAddModal(); loadData(); alert('النت قطع، اتحفظ أوفلاين وحيترفع بعدين 🟠');
-    } else { closeAddModal(); loadData(); alert('تمت الإضافة ✅'); }
-  }
-}
-async function deleteFamily(id){ if(currentUser && currentUser.type!=='manager'){ alert('الحذف للمدير فقط'); return; } if(!confirm('متأكد تحذف؟')) return; if(String(id).startsWith('offline-')){ let p=getPending().filter(x=>'offline-'+x._localId!==id); savePending(p); loadData(); return; } const { error } = await supabaseClient.from('families').delete().eq('id', id); if(error) alert(error.message); else { loadData(); alert('تم الحذف'); } }
-async function openAdminsModal(){ if(!currentUser || currentUser.type!=='manager'){ alert('للمدير فقط'); return; } document.getElementById('adminsModal').classList.remove('hidden'); loadAdmins(); }
-function closeAdminsModal(){ document.getElementById('adminsModal').classList.add('hidden'); }
-async function loadAdmins(){ const list=document.getElementById('adminsList'); const { data, error } = await supabaseClient.from('admins').select('*').order('created_at',{ascending:false}); if(error){ list.innerHTML=`<p class="text-red-500 text-xs">خطأ: ${error.message}</p>`; return; } if(!data||!data.length){ list.innerHTML=`<p class="text-gray-400 text-center py-4 text-xs">لا يوجد أدمن بعد</p>`; return; } list.innerHTML=data.map(a=>`<div class="border rounded-xl p-3 flex justify-between items-center"><div><b>${a.name||'-'}</b> <span class="px-2 py-1 rounded-full text-[10px] ${a.role==='add_search'?'bg-green-100 text-green-700':'bg-blue-100 text-blue-700'}">${a.role==='add_search'?'➕ إضافة وبحث':'👁️ عرض وبحث فقط'}</span><br><span class="text-gray-400 text-xs">👤 ${a.username||'-'} | 📞 ${a.phone||'-'}</span></div><button onclick="deleteAdmin('${a.id}')" class="bg-red-50 text-red-600 px-2 py-1 rounded text-[10px] font-bold">🗑️ حذف</button></div>`).join(''); }
-async function saveAdmin(){ const name=document.getElementById('aName').value.trim(); const phone=document.getElementById('aPhone').value.trim(); const username=document.getElementById('aUsername').value.trim(); const password=document.getElementById('aPassword').value.trim(); const role=document.getElementById('aRole').value; if(!name||!username||!password) return alert('اكتب الاسم واسم المستخدم وكلمة السر'); const { error } = await supabaseClient.from('admins').insert([{name, phone, username, password, role}]); if(error) alert('خطأ: '+error.message); else { ['aName','aPhone','aUsername','aPassword'].forEach(id=>document.getElementById(id).value=''); loadAdmins(); alert('تم إضافة الأدمن ✅'); } }
-async function deleteAdmin(id){ if(!confirm('متأكد تحذف الأدمن؟')) return; const { error } = await supabaseClient.from('admins').delete().eq('id', id); if(error) alert(error.message); else loadAdmins(); }
-function openPrintModal(id){ if(currentUser && currentUser.type!=='manager'){ alert('الطباعة للمدير فقط'); return; } const f=allFamiliesData.find(x=>x.id==id); if(!f) return; document.getElementById('cName').innerText=f.name||'-'; document.getElementById('cState').innerText=f.state||'-'; document.getElementById('cClass').innerText=f.classification||'-'; document.getElementById('cPhone').innerText=f.phone||'-'; document.getElementById('cMembers').innerText=(f.members||1)+' أفراد'; document.getElementById('cardQRContainer').innerHTML=`<img src="https://api.qrserver.com/v1/create-qr-code/?size=100x100&data=${encodeURIComponent(f.id||f.name)}" class="w-24 h-24 border rounded mx-auto">`; document.getElementById('printCardModal').classList.remove('hidden'); }
-function closePrintModal(){ document.getElementById('printCardModal').classList.add('hidden'); }
-function exportExcel(){ alert('تصدير Excel - البيانات الحالية: '+allFamiliesData.length+' أسرة'); }
-window.onload=()=>{ updateNetUI(); savePending(dedupeByPhone(getPending())); if(localStorage.getItem('wusul_auth')){ applyPermissions(); initMap(); loadData(); } }
-</script>
-</body>
-</html>
+    if(found){ return alert('⚠️ الرقم ده مسجل قبل كده في السحابة
