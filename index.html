@@ -55,7 +55,7 @@
 <div class="flex gap-2 items-center flex-wrap">
 <button id="btnAddFamily" onclick="openAddModal()" class="bg-[#1B5E20] text-white px-4 py-2 rounded-full text-xs font-bold">+ إضافة أسرة</button>
 <button onclick="syncNow()" class="bg-blue-600 text-white px-4 py-2 rounded-full text-xs font-bold">🔄 مزامنة <span id="pendingCount" class="bg-white text-blue-600 px-1 rounded-full text-[10px]">0</span></button>
-<button onclick="exportExcel()" class="bg-gray-900 text-white px-4 py-2 rounded-full text-xs">📥 Excel</button>
+<button id="btnExcel" onclick="exportExcel()" class="bg-gray-900 text-white px-4 py-2 rounded-full text-xs hidden">📥 Excel</button>
 <button id="btnAdmins" onclick="openAdminsModal()" class="bg-amber-500 text-white px-4 py-2 rounded-full text-xs font-bold hidden">👥 إدارة الأدمن</button>
 <button onclick="logout()" class="text-xs text-red-500 border px-3 py-2 rounded-full">خروج</button>
 </div>
@@ -200,7 +200,14 @@ function enterApp(){
   document.getElementById('app').classList.remove('hidden');
   applyPermissions(); initMap(); loadData(); updateNetUI();
 }
-function applyPermissions(){ if(!currentUser) return; const isManager = currentUser.type === 'manager'; document.getElementById('btnAdmins').classList.toggle('hidden', !isManager); document.getElementById('btnAddFamily').style.display = (isManager || currentUser.role==='add_search') ? '' : 'none'; document.getElementById('whoami').innerText = isManager ? '👑 مدخل كمدير عام' : 'مدخل كأدمن - ' + roleLabel(currentUser.role); }
+function applyPermissions(){
+  if(!currentUser) return;
+  const isManager = currentUser.type === 'manager';
+  document.getElementById('btnAdmins').classList.toggle('hidden', !isManager);
+  document.getElementById('btnExcel').classList.toggle('hidden', !isManager);
+  document.getElementById('btnAddFamily').style.display = (isManager || currentUser.role==='add_search') ? '' : 'none';
+  document.getElementById('whoami').innerText = isManager ? '👑 مدخل كمدير عام' : 'مدخل كأدمن - ' + roleLabel(currentUser.role);
+}
 async function login(){
   const u = document.getElementById('user').value.trim(); const p = document.getElementById('pass').value.trim(); const errEl = document.getElementById('loginError');
   if((u==='maddo' && p==='12345') || (u==='sirag' && p==='389100')){ currentUser = {type:'manager', name:u, username:u, role:'manager'}; localStorage.setItem('wusul_auth','1'); localStorage.setItem('wusul_user', JSON.stringify(currentUser)); enterApp(); return; }
@@ -224,7 +231,22 @@ async function login(){
   }catch(e){}
   errEl.classList.remove('hidden');
 }
-function logout(){ localStorage.removeItem('wusul_auth'); localStorage.removeItem('wusul_user'); location.reload(); }
+function logout(){
+  localStorage.removeItem('wusul_auth');
+  localStorage.removeItem('wusul_user');
+  sessionStorage.clear();
+  currentUser = null;
+  document.getElementById('app').classList.add('hidden');
+  document.getElementById('loginScreen').classList.remove('hidden');
+  window.location.replace(window.location.pathname + '?logout=' + Date.now());
+}
+window.addEventListener('pageshow', function(){
+  if(!localStorage.getItem('wusul_auth')){
+    currentUser = null;
+    document.getElementById('app').classList.add('hidden');
+    document.getElementById('loginScreen').classList.remove('hidden');
+  }
+});
 if(localStorage.getItem('wusul_auth')){
   try{ currentUser = JSON.parse(localStorage.getItem('wusul_user')||'null'); }catch(e){ currentUser = null; }
 }
@@ -339,6 +361,7 @@ async function deleteAdmin(id){ if(!confirm('متأكد تحذف؟')) return; co
 function openPrintModal(id){ if(currentUser && currentUser.type!=='manager'){ alert('الطباعة للمدير فقط'); return; } const f=allFamiliesData.find(x=>x.id==id); if(!f) return; document.getElementById('cName').innerText=f.name||'-'; document.getElementById('cState').innerText=f.state||'-'; document.getElementById('cClass').innerText=f.classification||'-'; document.getElementById('cPhone').innerText=f.phone||'-'; document.getElementById('cMembers').innerText=(f.members||1)+' أفراد'; document.getElementById('cardQRContainer').innerHTML='<img src="https://api.qrserver.com/v1/create-qr-code/?size=200x200&data='+encodeURIComponent(f.id||f.name)+'" class="w-24 h-24 border rounded mx-auto">'; document.getElementById('printCardModal').classList.remove('hidden'); }
 function closePrintModal(){ document.getElementById('printCardModal').classList.add('hidden'); }
 function exportExcel(){
+  if(!currentUser || currentUser.type !== 'manager'){ alert('الإكسيل للمدير فقط'); return; }
   if(!allFamiliesData.length) return alert('لا توجد بيانات لتصديرها');
   const rows = allFamiliesData.map((f,i)=>{
     const r={};
