@@ -40,7 +40,7 @@ const LOGIN_PAGE = "index.html";
 let currentUser = null;
 try{ currentUser = JSON.parse(localStorage.getItem('wusul_user') || 'null'); }catch(e){}
 if(!localStorage.getItem('wusul_auth') || !currentUser || currentUser.role !== 'distribution'){
-  window.location.href = LOGIN_PAGE;
+  window.location.replace(LOGIN_PAGE);
 }
 document.getElementById('whoami').innerText = '📦 متطوع توزيع: ' + ((currentUser && (currentUser.name || currentUser.username)) || '');
 
@@ -48,8 +48,16 @@ function logout(){
   stopScan();
   localStorage.removeItem('wusul_auth');
   localStorage.removeItem('wusul_user');
-  window.location.href = LOGIN_PAGE;
+  sessionStorage.clear();
+  currentUser = null;
+  window.location.replace(LOGIN_PAGE + '?logout=' + Date.now());
 }
+window.addEventListener('pageshow', function(){
+  if(!localStorage.getItem('wusul_auth')){
+    currentUser = null;
+    window.location.replace(LOGIN_PAGE);
+  }
+});
 
 const SUPABASE_URL = "https://lnkxakptqqyrrqmfnpoe.supabase.co";
 const SUPABASE_KEY = "sb_publishable_eYODW4rFLkBWmCYxWA5aNA_FS5Munx1";
